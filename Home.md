@@ -2,7 +2,7 @@
 
 Itemerness 是一个面向现代 Bukkit 生态的物品平台，同时以 Folia 与 Canvas 兼容为硬约束。服务器保存稳定的物品身份和实例数据；玩家收到的名称、Lore、语言和主题，则在出站时按观察者即时生成。
 
-> 当前状态：阶段 0–3 的插件功能代码已经落地，精确 `26.1.2` direct NMS release gate 已启用。Catalog、Brigadier 命令、Bukkit 绑定 API、PlaceholderAPI、i18n、五类主题路径和即时刷新均已实现；Java 25 下 469 项自动化测试，以及 Paper build 74、Folia build 8、Canvas build 876 的最终 craftr smoke 均已通过。可自托管的 Web 编辑器、控制面和浏览器实时预览已有初版，并可连接目标服务器取得 server-verified preview。人工点击交互和真实客户端像素验收仍待补齐，因此当前版本仍按实验性版本看待；`bitmap-canvas` 仍明确属于实验功能。
+> 当前状态：阶段 0–3 的插件功能代码已经落地，Minecraft `1.21.11`、`26.1.1`、`26.1.2`、`26.2` 的精确 direct NMS release gate 已启用。Catalog、Brigadier 命令、Bukkit 绑定 API、PlaceholderAPI、i18n、五类主题路径和即时刷新均已实现；当前可用的 10 个 Paper/Folia/Canvas 版本组合均已通过最终 craftr smoke。可自托管的 Web 编辑器、控制面和浏览器实时预览已有初版，但其资源与预览管线目前仍固定为 `26.1.2`。人工点击交互和真实客户端像素验收仍待补齐，因此当前版本仍按实验性版本看待；`bitmap-canvas` 仍明确属于实验功能。
 
 ## 它解决什么问题
 

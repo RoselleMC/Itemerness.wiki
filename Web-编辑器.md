@@ -67,4 +67,4 @@ editor:
 
 预览与校验不会写入可部署 artifact，也不会修改服务器本地 catalog。正式内容仍通过服务器上的 YAML、`/itemerness validate` 和 `/itemerness reload` 管理。
 
-资源包 ZIP 或客户端 JAR 默认在浏览器中解析，不会上传。控制面也可以按固定 `26.1.2` 清单代理经 SHA-1 校验的官方资源子集；隔离环境可关闭此功能。
+资源包 ZIP 或客户端 JAR 默认在浏览器中解析，不会上传。控制面也可以按固定 `26.1.2` 清单代理经 SHA-1 校验的官方资源子集；隔离环境可关闭此功能。插件本体已支持其它 Minecraft 版本，但编辑器的 builtin font selector、原版资源清单与 tooltip profile 尚未随目标服务器版本切换，因此这些版本暂不应把浏览器或 server-verified 结果视为精确预览。
