@@ -1,70 +1,79 @@
 # Web 编辑器
 
-Itemerness 提供可自托管的初版 Web 编辑器。一个控制面同时提供浏览器界面、JSON API 和 WebSocket；Minecraft 服务器中的 editor agent 主动连接控制面，因此游戏服务器不需要开放入站端口。
+Itemerness 编辑器是 macOS 与 Windows 上的独立桌面应用（Tauri），由编辑器主动连接插件开放的 HTTP API。插件不会反向连接编辑器；没有独立的编辑器服务、数据库或 Docker 部署。同一套 React 界面也能在浏览器中运行，用于开发与自动化测试。
 
-浏览器可以编辑项目文档，并实时预览物品名称、Lore、语言、布局、主题和已挂载的资源包资产。预览来源会始终显示：
+状态：已实现。编辑器预览不能替代真实 Minecraft 客户端的像素与交互验收。
 
-- **Server verified**：已配对服务器执行生产环境使用的 Kotlin catalog compiler，并返回 `preview.compile` 结果；
-- **Mock agent**：没有可用服务器时，由控制面使用浏览器同源的预览组合器生成，结果标记为 `mock`，不会伪装成服务器验证。
+## 获取
 
-浏览器预览便于快速迭代，但不能替代真实 Minecraft 客户端的像素和交互验收。
+每次推送到 `main` 的 GitHub Actions 构建都会上传便携产物，正式版本见 Releases：
 
-## 部署控制面
+- macOS：`Itemerness-Editor_<version>_macos_<arch>.app.zip`，解压后运行 `.app`，无需安装器；
+- Windows：`Itemerness-Editor_<version>_windows_<arch>.exe`，即应用本体，不是安装程序。系统仍需 WebView2 Runtime。
 
-在仓库根目录执行：
+应用未配置签名公证与自动更新，系统可能出现信任提示。插件与编辑器请使用同一次构建的产物。
 
-```bash
-cp editor/deploy/.env.example editor/deploy/.env
-```
-
-编辑 `editor/deploy/.env`，至少替换数据库密码和 token pepper。若通过域名访问，将 `PUBLIC_BASE_URL` 设置为实际 HTTPS 地址。然后启动：
-
-```bash
-docker compose \
-  -f editor/deploy/compose.yaml \
-  --env-file editor/deploy/.env \
-  up --build -d
-```
-
-默认只绑定 `127.0.0.1:8080`。当前版本没有用户登录和 RBAC；需要让其他设备或服务器访问时，必须放在可信的身份认证反向代理之后，并由反向代理提供 HTTPS。不要直接把控制面端口暴露到公网。
-
-## 配对服务器
-
-在控制面所在主机创建 agent token：
-
-```bash
-curl -X POST http://127.0.0.1:8080/api/v1/agent/tokens \
-  -H 'content-type: application/json' \
-  -d '{"serverId":"my-server","name":"My server","environment":"development"}'
-```
-
-响应中的明文 token 只返回一次。把控制面的公开地址与 token 写入目标服务器的 `plugins/Itemerness/config.yml`：
+## 开启插件 API
 
 ```yaml
 editor:
-  url: "https://items.example.com"
-  token: "${ITEMERNESS_EDITOR_TOKEN}"
+  enabled: true
+  bind-host: "0.0.0.0"
+  port: 18087
+  token: ""
+  allowed-origins: []
 ```
 
-`${ITEMERNESS_EDITOR_TOKEN}` 从服务器环境变量读取，可避免把凭据直接写进配置。非 loopback 地址必须使用 HTTPS；只有明确的 `localhost`、`127.0.0.1` 或 `::1` 允许 HTTP。
+- `bind-host` 是监听地址，不是客户端要填写的地址。编辑器填写 `http://<服务器 IP>:18087` 或对应的 HTTPS 地址，并在主机防火墙放行端口；
+- `token` 为空表示不做 token 认证，任何能访问该端口的人都能读写草稿，只应在可信网络使用。需要认证时填写 32–256 字符的随机 token（如 `openssl rand -hex 32`），或写成 `${ITEMERNESS_EDITOR_TOKEN}`。插件启用了 token 时，空 token 的连接会被拒绝；
+- HTTP 不加密，编辑器会显示非阻断警告。不可信网络请经 TLS 反向代理使用 HTTPS；
+- `allowed-origins` 只用于浏览器开发，例如 `["http://127.0.0.1:5173"]`，必须是精确 origin；原生应用不使用 CORS；
+- 所有 `editor` 设置都需要重启服务器，`/itemerness reload` 不会切换监听器。
 
-`url` 和 `token` 必须同时填写或同时留空。两项留空时插件完全按本地 YAML 工作，不连接编辑器。配对值在运行中不可切换：修改 URL、token、启用或停用配对后，都必须重启 Minecraft 服务器；`/itemerness reload` 不会轮换现有连接。
+旧版 `editor.url`/`editor.token` 出站配对已移除。两项为空的旧配置按关闭处理；已填写的旧配置会以迁移提示拒绝启动 API，请改为上面的写法。
 
-连接成功后，编辑器的服务器状态会显示已连接目标，预览徽标显示 **Server verified**。控制面找不到已连接目标、连接失败或 agent 超时时，会回退到明确标记的 **Mock agent** 结果。
+## 连接与草稿
 
-## 当前能力边界
+标题栏中央是插件连接控件：输入地址与 token、取消或断开连接，查看平台、插件、协议版本与预览能力。地址历史按服务器 UUID 分组，不保存凭据；token 只保留在本次会话。
 
-初版 editor agent 只接受 `preview.compile`。它不会执行控制台命令、调用任意 Bukkit API，也不会把浏览器内容发布到运行中的 catalog。
+- 工作区启动时为空且不可编辑，只有当前连接返回有效文档后才解锁。握手成功本身不等于文档就绪；
+- 插件以原子写入的方式把草稿保存在 `plugins/Itemerness/editor/draft.json`。**草稿不是已发布的 catalog**，运行中的物品目录仍由本地 YAML 决定；
+- 插件没有草稿时，编辑器提供显式的“从服务器导入”，审核后再创建草稿，不会自动上传示例；
+- 保存使用 compare-and-swap，冲突需要显式处理，不会互相覆盖；
+- 自动保存默认开启，可在设置中关闭。Cmd/Ctrl+S、macOS 的 File > Save 与界面上的保存操作共用同一个保存队列；
+- 断开连接或切换服务器会清空当前文档、选择、资源包和编辑工具。
 
-以下功能尚未实现：
+## 导入与导出 YAML
 
-- 发布、激活、回滚、审核和多服务器 rollout；
-- deployable artifact 与 last-known-good artifact 的持久化；
-- 草稿和 agent token 的持久化；
-- 用户登录、RBAC、项目成员和审批策略。
+设置页的“服务器配置”分组提供：
 
-控制面当前把草稿与 agent token 保存在内存中，重启会重置草稿并使已签发 token 失效。部署清单虽然包含 PostgreSQL，但当前版本尚未用它持久化这些数据。
+- **从服务器导入**：读取插件本地 YAML 作为候选文档，显示与当前草稿的差异，确认后替换草稿。服务器 YAML 与运行中的 catalog 不会改变；
+- **导出 YAML 压缩包**：插件用生产编译器校验文档并生成 YAML 文件，再把写出的文件重新加载并与文档逐项比对，确认无损。压缩包包含 `config.patch.yml` 补丁，而非完整 `config.yml`。
 
-预览与校验不会写入可部署 artifact，也不会修改服务器本地 catalog。正式内容仍通过服务器上的 YAML、`/itemerness validate` 和 `/itemerness reload` 管理。
+导出不会修改服务器文件，也不会发布 catalog。应用到服务器时，替换 YAML 后执行 `/itemerness validate` 与 `/itemerness reload`。远程发布、回滚和审核流程尚未实现。
 
-资源包 ZIP 或客户端 JAR 默认在浏览器中解析，不会上传。控制面也可以按固定 `26.1.2` 清单代理经 SHA-1 校验的官方资源子集；隔离环境可关闭此功能。插件本体已支持其它 Minecraft 版本，但编辑器的 builtin font selector、原版资源清单与 tooltip profile 尚未随目标服务器版本切换，因此这些版本暂不应把浏览器或 server-verified 结果视为精确预览。
+### 保留原有文件布局
+
+从服务器导入时，编辑器会记录每个对象来自哪个文件，包括物品、data schema、翻译、格式、布局、主题、主题选择器、viewer fact 和各类 asset。导出时对象写回原文件，新对象写入 `<目录>/editor.yml`，嵌套路径保持不变。对象改名不影响它的文件归属。
+
+- 物品的“高级”区域有“源文件”字段，可以改写导出位置；复制出的物品保留在原物品所在文件；
+- 路径必须是对象所属目录内的相对 `.yml`/`.yaml` 路径，不能含 `..`。两个各自需要独立文件的对象（如两个 schema 或两种语言）不能共用路径，否则导出失败（`CATALOG.SOURCE_PATH_INVALID`、`CATALOG.SOURCE_PATH_CONFLICT`）；
+- 如果导入之后服务器上的 YAML 又发生了变化，导出仍会成功，但带有 `CATALOG.SOURCE_CHANGED_SINCE_IMPORT` 警告，替换前请逐一核对；
+- 不保留 YAML 注释。
+
+## 编辑能力
+
+- 物品、主题、布局、数据和翻译库，内容在画布上直接选择、插入、拖动排序和就地编辑；
+- 文档级撤销/重做，覆盖已自动保存的修改；
+- 数据值表单按 data key 与 compound 字段约束即时校验，见 [数据与变量](数据与变量#compound-字段约束)；
+- 声明了 `owner` 的 schema 默认只读，解锁需要确认且只在本次连接有效，见 [数据与变量](数据与变量#schema-归属)；
+- 主题库可以创建主题选择器，条件编辑器与 `conditional` block 共用；物品主题下拉框同时列出主题与选择器，见 [布局与主题](布局与主题#按物品数据选择主题)；
+- 资源包 binding 可以在 asset 检查器中设置交付方式 `verified`/`assumed`，见 [布局与主题](布局与主题#资源包状态)。
+
+新的文档字段只在使用时写入，并由握手能力位保护：较旧的插件不支持某项字段时，编辑器会拒绝发送，而不是让插件误读。
+
+## 预览
+
+预览会标明来源：只有插件生产编译器针对同一文档、物品和观察者上下文返回的结果才算服务器验证；本地绘制只是草稿。编辑时本地先完整绘制，服务器结果随后覆盖。
+
+资源包页面可以挂载本地 ZIP、目录或客户端 JAR，并按所选版本自动下载经 SHA-1 校验的原版资源（不随应用分发 Mojang 文件）。导入、导出、草稿编辑和服务器预览支持 Minecraft `1.21.11`、`26.1.1`、`26.1.2`、`26.2` 与 `26.3`，各自使用对应版本的字体指标。平面物品贴图受支持；方块模型和未测量的 TTF 字体仍不支持。

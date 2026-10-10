@@ -93,6 +93,7 @@ Bukkit facade 额外提供：
 - `editItem`
 - `editPlayerSlot`
 - `publishViewerFact`、`clearViewerFact`
+- `reportResourcePackStatus`
 
 `identifyItem` 对普通物品返回 `Success(null)`；保留 Itemerness 标记但内容损坏的物品返回 typed denial。
 
@@ -145,6 +146,43 @@ Fact 必须在 `viewer-facts/*.yml` 声明 `api` provider，并通过 `write-vie
 
 如果 fact 来源于 Bukkit 状态，读取该状态必须由调用方先在玩家 owning context 完成。API 和 Netty handler都不会替你在错误线程查询其他插件或玩家对象。
 
+## 资源包状态上报
+
+资源包由代理端下发时，后端服务器收不到客户端的资源包状态事件，玩家会一直停留在原版 profile。代理桥接插件可以把代理观测到的状态转交给 Itemerness：
+
+```kotlin
+import org.bukkit.event.player.PlayerResourcePackStatusEvent
+
+val result = itemerness.reportResourcePackStatus(
+    viewerId = player.uniqueId,
+    packId = packIdSentByProxy,
+    sha1 = sha1SentByProxy,
+    status = PlayerResourcePackStatusEvent.Status.SUCCESSFULLY_LOADED,
+)
+```
+
+- `(packId, sha1)` 必须精确匹配一个已启用且填写了 `pack-id`/`sha1` 的 binding，否则返回 `RESOURCE_PACK_BINDING_NOT_FOUND`。上报不能凭空创造 asset profile；成功回执会给出命中的 binding 与 asset profile。
+- 需要 `report-resource-pack` grant，默认拒绝，并按命中 binding 的 namespace 授权：
+
+```yaml
+api:
+  grants:
+    - plugin: ExampleProxyBridge
+      actions: [report-resource-pack]
+      resource-pack-namespaces: [example]
+```
+
+- 上报与本服状态事件写入同一份会话状态：`SUCCESSFULLY_LOADED` 激活 profile，其他状态回到原版 profile。
+
+信任与生命周期：
+
+- 匹配 binding 只是一致性检查，不是认证。任何能调用 API 的插件都能写出配置中的 id 与 hash；信任来自 grant，获授权的插件就成为“该客户端已加载资源包”的权威来源；
+- 只接受来自代理的状态。客户端可以自己向后端发送 plugin message；若桥接经 plugin messaging 转发，必须只接受代理侧通道，拒绝客户端可注入的消息；
+- 状态按后端会话保存。代理切服后，新后端从原版 profile 开始，需在每次连接到后端时重新上报，而不只是登录时上报一次；
+- 只在代理确实观测到 `SUCCESSFULLY_LOADED` 后上报，“已接受”或“已下载”不等于“已加载”。
+
+如果资源包是强制的、玩家不加载就无法进服，可以不写桥接插件，改用 binding 的 `delivery: assumed`，见 [布局与主题](布局与主题#资源包状态)。
+
 ## `access.yml`
 
 ```yaml
@@ -156,7 +194,7 @@ api:
       data-namespaces: [example]
 ```
 
-Viewer fact 写入还需要 `write-viewer-fact` 和 `viewer-fact-namespaces`。Grant 只是一层本地治理；data key 自己的读写策略、类型、范围、scope、catalog revision 和槽位冲突检查仍会执行。
+Viewer fact 写入还需要 `write-viewer-fact` 和 `viewer-fact-namespaces`；资源包状态上报需要 `report-resource-pack` 和 `resource-pack-namespaces`。Grant 只是一层本地治理；data key 自己的读写策略、类型、范围、scope、catalog revision 和槽位冲突检查仍会执行。
 
 ## 公共边界
 
