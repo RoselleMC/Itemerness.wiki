@@ -84,6 +84,7 @@ when (created) {
 - `createDomainInstance`
 - `readData`、`editDomainInstance`
 - `requestRefresh`
+- `registerPreviewDataProvider`（见 [预览数据提供者](#预览数据提供者)）
 
 Bukkit facade 额外提供：
 
@@ -182,6 +183,42 @@ api:
 - 只在代理确实观测到 `SUCCESSFULLY_LOADED` 后上报，“已接受”或“已下载”不等于“已加载”。
 
 如果资源包是强制的、玩家不加载就无法进服，可以不写桥接插件，改用 binding 的 `delivery: assumed`，见 [布局与主题](布局与主题#资源包状态)。
+
+## 预览数据提供者
+
+插件在运行时会为物品计算数据（模板词条、强化、镶嵌、技能数值等），编辑器预览默认看不到这些值。注册预览数据提供者后，编辑器可以按“场景”请插件为正在编辑的草稿计算这些值：
+
+```kotlin
+class RpgPreviewProvider(private val rules: () -> RuleSnapshot) : PreviewDataProvider {
+    override val revision: String get() = rules().revision   // 配置重载后必须变化
+
+    override fun scenarios(item: PreviewItem): List<PreviewScenario> = listOf(
+        PreviewScenario("base", "基础模板"),
+        PreviewScenario("build", "构筑", listOf(
+            PreviewParameter("enhancement", "强化等级", PreviewParameterType.IntegerType, minimum = 0.0, maximum = 30.0),
+            PreviewParameter("affixes", "词条", PreviewParameterType.ListOf(PreviewParameterType.TextType), choices = listOf("fire/1", "ice/2")),
+        )),
+    )
+
+    override fun provide(request: PreviewDataRequest): PreviewDataResult {
+        val template = request.item.readData(DataKey.parse("example:template"))   // 草稿的定义级数据
+        val values = rules().compute(template, request.scenario, request.parameters)
+        return PreviewDataResult(values)   // Map<DataKey, ItemDataValue>，只返回有值的 key
+    }
+}
+
+val registration = (itemerness.registerPreviewDataProvider(RpgPreviewProvider(rules)) as ApiCallResult.Success).value
+```
+
+规则：
+
+- **线程与纯度**：在编辑器 API 的异步线程上调用，不在任何区域线程上。只能读取请求参数和插件自己的不可变配置快照；不要访问世界、实体、玩家、背包或 `ItemStack`，不要把工作排到区域线程再等待结果，并且要能并发调用；
+- **输入**：`request.item` 是草稿中的定义（含未保存修改）。`readData` 只返回定义级数据（含 schema 默认值），并按与 `readData` 相同的规则授权。请按草稿计算，不要用 key 去查已部署的定义，否则预览会悄悄显示旧定义；
+- **输出**：返回带类型的值，不是格式化好的文字，排版、格式、主题与测量仍由 Itemerness 负责。每个 key 的 `access.write` 必须包含该插件的 `plugin:<Name>`，且 `access.yml` 授予 `edit-data`，与 `editDomainInstance` 的规则相同；最多 256 个值；
+- **限制**：单次调用 250 ms，在独立的有界线程池中执行。超时、异常、参数不符合声明、越权 key 或类型不符时，预览给出诊断并显示不含这些值的物品，不会写入任何东西；
+- **参数**：编辑器按声明的类型与范围校验后才调用 `provide`，可选参数缺省时不出现在 `parameters` 中，由插件自行采用默认值；`defaultValue` 只是编辑器中的建议值。参数在请求中以与 data 值相同的带类型形式传输，long 不会丢精度；
+- **生命周期**：每个插件一个提供者，再次注册会替换；插件停用时自动注销，`registration.unregister()` 可以提前注销；
+- **缓存**：`revision` 进入预览缓存键。配置重载后改变它，旧的预览就会失效，而不是继续显示为当前结果。
 
 ## `access.yml`
 
