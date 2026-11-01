@@ -195,14 +195,15 @@ class RpgPreviewProvider(private val rules: () -> RuleSnapshot) : PreviewDataPro
     override fun scenarios(item: PreviewItem): List<PreviewScenario> = listOf(
         PreviewScenario("base", "基础模板"),
         PreviewScenario("build", "构筑", listOf(
-            PreviewParameter("enhancement", "强化等级", PreviewParameterType.IntegerType, minimum = 0.0, maximum = 30.0),
-            PreviewParameter("affixes", "词条", PreviewParameterType.ListOf(PreviewParameterType.TextType), choices = listOf("fire/1", "ice/2")),
+            PreviewParameter("enhancement", "强化等级", PreviewParameterType.IntegerType, true, emptyList(), 0.0, 30.0, null),
+            PreviewParameter("affixes", "词条", PreviewParameterType.ListOf(PreviewParameterType.TextType), true, listOf("fire/1", "ice/2"), null, null, null),
         )),
     )
 
     override fun provide(request: PreviewDataRequest): PreviewDataResult {
         val template = request.item.readData(DataKey.parse("example:template"))   // 草稿的定义级数据
         val values = rules().compute(template, request.scenario, request.parameters)
+            .filterKeys(request.item::declares)   // 只返回草稿声明的 key
         return PreviewDataResult(values)   // Map<DataKey, ItemDataValue>，只返回有值的 key
     }
 }
@@ -214,7 +215,8 @@ val registration = (itemerness.registerPreviewDataProvider(RpgPreviewProvider(ru
 
 - **线程与纯度**：在编辑器 API 的异步线程上调用，不在任何区域线程上。只能读取请求参数和插件自己的不可变配置快照；不要访问世界、实体、玩家、背包或 `ItemStack`，不要把工作排到区域线程再等待结果，并且要能并发调用；
 - **输入**：`request.item` 是草稿中的定义（含未保存修改）。`readData` 只返回定义级数据（含 schema 默认值），并按与 `readData` 相同的规则授权。请按草稿计算，不要用 key 去查已部署的定义，否则预览会悄悄显示旧定义；
-- **输出**：返回带类型的值，不是格式化好的文字，排版、格式、主题与测量仍由 Itemerness 负责。每个 key 的 `access.write` 必须包含该插件的 `plugin:<Name>`，且 `access.yml` 授予 `edit-data`，与 `editDomainInstance` 的规则相同；最多 256 个值；
+- **输出**：返回带类型的值，不是格式化好的文字，排版、格式、主题与测量仍由 Itemerness 负责。每个 key 的 `access.write` 必须包含该插件的 `plugin:<Name>`，且 `access.yml` 授予 `edit-data`，与 `editDomainInstance` 的规则相同；最多 256 个值。草稿物品没有声明的 key（`request.item.declares(key)` 为 false）会被单独丢弃并附一条说明，其余值照常生效；
+- **构造函数**：`PreviewScenario`、`PreviewParameter`、`ListOf`、`PreviewDataResult` 的公开构造函数不带默认参数，只提供几个常用的重载（例如 `PreviewParameter(id, label, type)`），其他情况请写出全部参数。原因是带默认参数的构造函数在字节码里引用 Kotlin 标准库的 `DefaultConstructorMarker`，而自带未重定位 Kotlin 标准库的插件会因为两个类加载器各有一份该类而报加载器约束冲突；
 - **限制**：单次调用 250 ms，在独立的有界线程池中执行。超时、异常、参数不符合声明、越权 key 或类型不符时，预览给出诊断并显示不含这些值的物品，不会写入任何东西；
 - **参数**：编辑器按声明的类型与范围校验后才调用 `provide`，可选参数缺省时不出现在 `parameters` 中，由插件自行采用默认值；`defaultValue` 只是编辑器中的建议值。参数在请求中以与 data 值相同的带类型形式传输，long 不会丢精度；
 - **生命周期**：每个插件一个提供者，再次注册会替换；插件停用时自动注销，`registration.unregister()` 可以提前注销；
