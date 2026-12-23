@@ -84,6 +84,7 @@ when (created) {
 - `createDomainInstance`
 - `readData`、`editDomainInstance`
 - `requestRefresh`
+- `itemDisplayName(key, locale)`（见 [物品名称](#物品名称)）
 - `registerPreviewDataProvider`（见 [预览数据提供者](#预览数据提供者)）
 
 Bukkit facade 额外提供：
@@ -93,6 +94,7 @@ Bukkit facade 额外提供：
 - `readItemData`
 - `editItem`
 - `editPlayerSlot`
+- `itemDisplayName(stack, locale)`
 - `publishViewerFact`、`clearViewerFact`
 - `reportResourcePackStatus`
 
@@ -101,6 +103,22 @@ Bukkit facade 额外提供：
 `editItem` 从输入创建并返回独立副本，不修改传入 `ItemStack`，也不会自动替换任何背包槽位。`editPlayerSlot` 则返回 `CompletionStage<ApiCallResult<BukkitSlotEditReceipt>>`，并在目标玩家 entity scheduler 中重新读取、校验和 compare-and-replace 六种受支持槽位：主手、副手和四件护甲。
 
 Domain instance handle 是 caller-bound 的不透明内存句柄，适合一次集成流程，不是可持久化的物品替代品，也不能跨插件 facade 使用。
+
+## 物品名称
+
+`itemDisplayName` 返回指定语言的物品名称，纯文本，包含名称前后的片段，可用于聊天、排行榜或日志：
+
+```kotlin
+when (val name = itemerness.itemDisplayName(ItemKey.parse("example:sword"), "zh_cn")) {
+    is ApiCallResult.Success -> player.sendMessage(Component.text(name.value))
+    is ApiCallResult.Denied -> logger.warning("${name.reason}: ${name.detail}")
+}
+```
+
+- 传入 `ItemKey` 时，片段读取定义数据和实例默认值；传入 `ItemStack` 时读取该物品自己的数据；
+- 不含字形和主题样式；
+- 找不到的语言按 catalog 的 fallback 链解析；
+- 访问权限与 `identifyItem` 相同（`identify`）。
 
 ## Data 编辑示例
 
